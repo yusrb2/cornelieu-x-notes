@@ -9,6 +9,7 @@ interface AppShellProps {
   viewTitle?: string;
   dueReviewCount?: number;
   hideChrome?: boolean;
+  hideBottomNav?: boolean;
   fullBleedWorkspace?: boolean;
   sidebarExtras?: ComponentChildren;
   headerRight?: ComponentChildren;
@@ -46,6 +47,7 @@ export function AppShell({
   viewTitle,
   dueReviewCount = 0,
   hideChrome = false,
+  hideBottomNav = false,
   fullBleedWorkspace = false,
   sidebarExtras,
   headerRight,
@@ -238,12 +240,15 @@ export function AppShell({
               </div>
             </header>
 
-            <main className="cx-content-wrap cx-has-bottom-nav">{children}</main>
+            <main className={hideBottomNav ? 'cx-content-wrap' : 'cx-content-wrap cx-has-bottom-nav'}>
+              {children}
+            </main>
           </>
         )}
       </div>
 
       {/* Compact Mobile Thumb-Zone Navigation Bar (< 600px) */}
+      {!hideBottomNav && (
       <nav className="cx-bottom-nav" aria-label={t('nav.bottomAria')}>
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
@@ -308,6 +313,7 @@ export function AppShell({
           );
         })}
       </nav>
+      )}
     </div>
   );
 }

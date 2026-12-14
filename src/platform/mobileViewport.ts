@@ -1,4 +1,8 @@
 import { Capacitor } from '@capacitor/core';
+import { signal } from '@preact/signals';
+
+export const keyboardOpenSignal = signal<boolean>(false);
+export const keyboardOffsetSignal = signal<number>(0);
 
 function scrollFocusedElementIntoView(): void {
   const active = document.activeElement;
@@ -69,7 +73,10 @@ export function initMobileViewport(): () => void {
 
     // If visualViewport shrank while layout innerHeight stayed tall, offset fixed bars upward
     const overlayOffset = Math.max(0, window.innerHeight - currentHeight - vvOffsetTop);
-    const barOffset = keyboardOpen && overlayOffset > 80 ? overlayOffset : 0;
+    const barOffset = keyboardOpen && overlayOffset > 40 ? overlayOffset : 0;
+
+    keyboardOpenSignal.value = keyboardOpen;
+    keyboardOffsetSignal.value = Math.round(barOffset);
 
     root.style.setProperty('--cx-vh', `${Math.round(currentHeight)}px`);
     root.style.setProperty(

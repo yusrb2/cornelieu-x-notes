@@ -428,6 +428,52 @@
   margin-top: auto;
 }
 
+.cx-editor-bar[data-keyboard='true'] {
+  padding-bottom: 0;
+}
+
+.cx-kbd-accessory {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 max(0.5rem, var(--cx-safe-left));
+  padding-right: max(0.5rem, var(--cx-safe-right));
+  background-color: var(--cx-surface);
+  border-top: 1px solid var(--cx-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: manipulation;
+}
+
+.cx-kbd-accessory::-webkit-scrollbar {
+  display: none;
+}
+
+.cx-kbd-btn {
+  min-height: 34px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--cx-radius-sm);
+  background-color: transparent;
+  color: var(--cx-ink-secondary);
+  font-family: var(--cx-font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+.cx-kbd-btn--accent {
+  background-color: var(--cx-accent-soft);
+  color: var(--cx-accent-on-soft);
+}
+
 /* Bottom Sheets & Overlays */
 .cx-sheet-backdrop {
   position: fixed;

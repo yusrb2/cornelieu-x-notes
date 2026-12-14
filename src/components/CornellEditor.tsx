@@ -1,6 +1,8 @@
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t } from '../i18n';
+import { hapticLight } from '../platform/haptics';
+import { keyboardOpenSignal } from '../platform/mobileViewport';
 import {
   closeActiveNoteOrBack,
   notebooksSignal,
@@ -106,8 +108,23 @@ export function CornellEditor({
         }
       }
     };
+    const onBackRequest = (e: Event) => {
+      if (showOverflow) {
+        e.preventDefault();
+        setShowOverflow(false);
+        return;
+      }
+      if (mode === 'recall' || mode === 'focus') {
+        e.preventDefault();
+        setMode('edit');
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('cx-back-request', onBackRequest);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('cx-back-request', onBackRequest);
+    };
   }, [showOverflow, mode]);
 
   const resolvedLayout = useMemo<'stacked' | 'split'>(
@@ -248,6 +265,12 @@ export function CornellEditor({
         cursorOffset = selected ? replacement.length : replacement.length - 2;
         break;
       }
+      case 'divider': {
+        const linePrefix = start > 0 && current[start - 1] !== '\n' ? '\n' : '';
+        replacement = `${linePrefix}---\n`;
+        cursorOffset = replacement.length;
+        break;
+      }
     }
 
     const nextText = current.slice(0, start) + replacement + current.slice(end);
@@ -277,10 +300,31 @@ export function CornellEditor({
     });
   }
 
+  const jumpToActiveCue = () => {
+    void hapticLight();
+    const targetSectionId =
+      focusedFieldRef.current.kind !== 'summary' && focusedFieldRef.current.sectionId
+        ? focusedFieldRef.current.sectionId
+        : note.sections[0]?.id ?? '';
+    if (!targetSectionId) return;
+    if (viewportWidth < 600 && resolvedLayout === 'stacked' && mobileSectionFilter === 'notes') {
+      setMobileSectionFilter('all');
+    }
+    requestAnimationFrame(() => {
+      const cueEl = textareaRefs.current[`cue:${targetSectionId}`];
+      if (cueEl) {
+        cueEl.focus();
+        cueEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    });
+  };
+
   const isFocusMode = mode === 'focus';
   const canEdit = mode === 'edit' || mode === 'focus';
   const isEmbeddedActive = embedded && !isFocusMode;
   const hasHistory = noteHistoryStackSignal.value.length > 0;
+  const keyboardOpen = keyboardOpenSignal.value;
+  const showKeyboardAccessory = canEdit && !isEmbeddedActive && keyboardOpen;
 
   return (
     <div
@@ -1253,10 +1297,89 @@ export function CornellEditor({
 
       {/* Thumb-Zone Bottom Editor Bar */}
       <div
+        data-keyboard={showKeyboardAccessory ? 'true' : 'false'}
         className={
           isEmbeddedActive ? 'cx-editor-bar cx-editor-bar--embedded' : 'cx-editor-bar'
         }
       >
+        {showKeyboardAccessory ? (
+          <div
+            role="toolbar"
+            aria-label={t('editor.kbdAccessory.ariaLabel')}
+            className="cx-kbd-accessory"
+          >
+            <button
+              type="button"
+              className="cx-kbd-btn cx-interactive"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={jumpToActiveCue}
+            >
+              {t('editor.kbdAccessory.jumpCues')}
+            </button>
+            <button
+              type="button"
+              className="cx-kbd-btn cx-interactive"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                void hapticLight();
+                applyFormatSnippet('check');
+              }}
+            >
+              {t('editor.kbdAccessory.checklist')}
+            </button>
+            <button
+              type="button"
+              className="cx-kbd-btn cx-interactive"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                void hapticLight();
+                applyFormatSnippet('link');
+              }}
+            >
+              {t('editor.kbdAccessory.wikiLink')}
+            </button>
+            <button
+              type="button"
+              className="cx-kbd-btn cx-interactive"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                void hapticLight();
+                applyFormatSnippet('code');
+              }}
+            >
+              {t('editor.kbdAccessory.code')}
+            </button>
+            <button
+              type="button"
+              className="cx-kbd-btn cx-interactive"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                void hapticLight();
+                applyFormatSnippet('divider');
+              }}
+            >
+              {t('editor.kbdAccessory.divider')}
+            </button>
+            <button
+              type="button"
+              className="cx-kbd-btn cx-kbd-btn--accent cx-interactive"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                void hapticLight();
+                setMode('recall');
+              }}
+            >
+              {t('editor.kbdAccessory.recall')}
+            </button>
+          </div>
+        ) : (
+          <>
         {/* Progressive Disclosure Quick-Format Bar */}
         {showFormatBar && canEdit && (
           <div
@@ -1278,6 +1401,7 @@ export function CornellEditor({
               { id: 'list', label: t('editor.formatButtons.list') },
               { id: 'check', label: t('editor.formatButtons.check') },
               { id: 'code', label: t('editor.formatButtons.code') },
+              { id: 'divider', label: t('editor.formatButtons.divider') },
               { id: 'quote', label: t('editor.formatButtons.quote') },
               { id: 'link', label: t('editor.formatButtons.link') },
             ].map((item) => (
@@ -1442,6 +1566,8 @@ export function CornellEditor({
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* Editor Overflow Bottom Sheet */}

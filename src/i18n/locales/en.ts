@@ -181,8 +181,18 @@ export const en: DeepStringRecord<typeof id> = {
       list: 'List',
       check: 'Task',
       code: 'Code',
+      divider: 'Rule',
       quote: 'Quote',
       link: '[[Link]]',
+    },
+    kbdAccessory: {
+      ariaLabel: 'Keyboard quick actions toolbar',
+      jumpCues: 'Cues',
+      checklist: 'Task',
+      wikiLink: '[[Link]]',
+      code: 'Code',
+      divider: '---',
+      recall: 'Recall',
     },
     modesAria: 'Note view mode',
     modes: {

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { Capacitor } from '@capacitor/core';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AppShell } from './components/AppShell';
 import { CornellEditor } from './components/CornellEditor';
 import { FolderIcon, PlusIcon, RestoreIcon, TrashIcon } from './components/Icons';
@@ -100,10 +101,86 @@ export function App() {
   const viewportTier = useViewportTier();
   const isDesktopWorkspace = viewportTier === 'desktop' || viewportTier === 'wide';
 
+  const backStateRef = useRef({
+    templateSheetOpen: false,
+    notebookManagerOpen: false,
+    relatedSheetOpen: false,
+    reviewSheetOpen: false,
+    reviewRecallNoteId: null as string | null,
+  });
+  backStateRef.current = {
+    templateSheetOpen,
+    notebookManagerOpen,
+    relatedSheetOpen,
+    reviewSheetOpen,
+    reviewRecallNoteId,
+  };
+
   useEffect(() => {
     const cleanupTheme = initThemeListener();
     void initStore();
     return cleanupTheme;
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let removeListener: (() => Promise<void>) | null = null;
+    let disposed = false;
+
+    void import('@capacitor/app')
+      .then(async ({ App: CapApp }) => {
+        const handle = await CapApp.addListener('backButton', () => {
+          const backReq = new CustomEvent('cx-back-request', { cancelable: true });
+          window.dispatchEvent(backReq);
+          if (backReq.defaultPrevented) return;
+
+          const state = backStateRef.current;
+          if (state.templateSheetOpen) {
+            setTemplateSheetOpen(false);
+            return;
+          }
+          if (state.notebookManagerOpen) {
+            setNotebookManagerOpen(false);
+            return;
+          }
+          if (state.reviewSheetOpen) {
+            setReviewSheetOpen(false);
+            return;
+          }
+          if (state.relatedSheetOpen) {
+            setRelatedSheetOpen(false);
+            return;
+          }
+          if (state.reviewRecallNoteId) {
+            setReviewRecallNoteId(null);
+            return;
+          }
+          if (activeNoteIdSignal.value) {
+            void closeActiveNoteOrBack();
+            return;
+          }
+          if (activeTabSignal.value !== 'notes') {
+            activeTabSignal.value = 'notes';
+            return;
+          }
+          void CapApp.exitApp();
+        });
+        if (disposed) {
+          void handle.remove();
+        } else {
+          removeListener = () => handle.remove();
+        }
+      })
+      .catch(() => {
+        // Ignore if native app plugin is unavailable
+      });
+
+    return () => {
+      disposed = true;
+      if (removeListener) {
+        void removeListener();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -674,6 +751,7 @@ export function App() {
       }}
       viewTitle={t(TAB_TITLE_KEYS[activeTab])}
       dueReviewCount={dueCount}
+      hideBottomNav={Boolean(activeNote)}
       fullBleedWorkspace={isThreeZoneActive}
       sidebarExtras={sidebarExtras}
       headerRight={headerActions}

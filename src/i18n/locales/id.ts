@@ -175,8 +175,18 @@ export const id = {
       list: 'Poin',
       check: 'Tugas',
       code: 'Kode',
+      divider: 'Garis',
       quote: 'Kutipan',
       link: '[[Tautan]]',
+    },
+    kbdAccessory: {
+      ariaLabel: 'Bilah alat cepat keyboard',
+      jumpCues: 'Cue',
+      checklist: 'Tugas',
+      wikiLink: '[[Tautan]]',
+      code: 'Kode',
+      divider: '---',
+      recall: 'Recall',
     },
     modesAria: 'Mode tampilan catatan',
     modes: {
