@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t } from '../i18n';
+import { hapticLight, hapticMedium, hapticSuccess } from '../platform/haptics';
 import type { CornellNote, RecallConfidence } from '../types/models';
 import { renderMarkdown } from '../utils/markdown';
 import { BackIcon, CheckIcon, EyeIcon, EyeOffIcon } from './Icons';
@@ -15,6 +16,9 @@ export interface ActiveRecallViewProps {
   exitLabel?: string;
 }
 
+const HOLD_PEEK_MS = 160;
+const MOVE_CANCEL_PX = 10;
+
 export function computeRecallSessionOutcome(note: CornellNote): RecallOutcome {
   let clearCount = 0;
   let fuzzyCount = 0;
@@ -29,6 +33,12 @@ export function computeRecallSessionOutcome(note: CornellNote): RecallOutcome {
   return 'mixed';
 }
 
+function splitParagraphBlocks(notes: string): string[] {
+  const trimmed = notes.trim();
+  if (!trimmed) return [''];
+  return trimmed.split(/\n{2,}/);
+}
+
 export function ActiveRecallView({
   note,
   onUpdateNote,
@@ -38,8 +48,70 @@ export function ActiveRecallView({
   exitLabel,
 }: ActiveRecallViewProps) {
   const resolvedExitLabel = exitLabel ?? t('recall.backToNote');
-  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
-  const [summaryRevealed, setSummaryRevealed] = useState<boolean>(false);
+  const [peekingKeys, setPeekingKeys] = useState<Set<string>>(() => new Set());
+  const [lockedKeys, setLockedKeys] = useState<Set<string>>(() => new Set());
+  const [activeSectionId, setActiveSectionId] = useState<string>(
+    () =>
+      note.sections.find((s) => s.recallConfidence === 'untested')?.id ??
+      note.sections[0]?.id ??
+      '',
+  );
+
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const pointerTrackerRef = useRef<{
+    key: string | null;
+    downTime: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    didHold: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({
+    key: null,
+    downTime: 0,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    didHold: false,
+    timer: null,
+  });
+
+  useEffect(() => {
+    const exists = note.sections.some((s) => s.id === activeSectionId);
+    if (!exists) {
+      setActiveSectionId(note.sections[0]?.id ?? '');
+    }
+  }, [note.id, note.sections, activeSectionId]);
+
+  useEffect(() => {
+    return () => {
+      if (pointerTrackerRef.current.timer) {
+        clearTimeout(pointerTrackerRef.current.timer);
+      }
+    };
+  }, []);
+
+  const sectionParagraphs = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const sec of note.sections) {
+      map.set(sec.id, splitParagraphBlocks(sec.notes));
+    }
+    return map;
+  }, [note.sections]);
+
+  const allVeilKeys = useMemo(() => {
+    const keys: string[] = [];
+    for (const sec of note.sections) {
+      const blocks = sectionParagraphs.get(sec.id) ?? [''];
+      blocks.forEach((_, pIdx) => {
+        keys.push(`${sec.id}:${pIdx}`);
+      });
+    }
+    if (note.summary.trim()) {
+      keys.push('summary');
+    }
+    return keys;
+  }, [note.sections, note.summary, sectionParagraphs]);
 
   const stats = useMemo(() => {
     let clear = 0;
@@ -57,46 +129,148 @@ export function ActiveRecallView({
   }, [note.sections]);
 
   const allRevealed =
-    note.sections.length > 0 &&
-    note.sections.every((sec) => revealedIds.has(sec.id)) &&
-    (!note.summary.trim() || summaryRevealed);
+    allVeilKeys.length > 0 && allVeilKeys.every((k) => lockedKeys.has(k));
 
-  const toggleRevealSection = (sectionId: string) => {
-    setRevealedIds((prev) => {
+  const toggleRevealAll = () => {
+    void hapticLight();
+    if (allRevealed) {
+      setLockedKeys(new Set());
+      setPeekingKeys(new Set());
+    } else {
+      setLockedKeys(new Set(allVeilKeys));
+    }
+  };
+
+  const toggleLockKey = (key: string) => {
+    setLockedKeys((prev) => {
       const next = new Set(prev);
-      if (next.has(sectionId)) {
-        next.delete(sectionId);
+      if (next.has(key)) {
+        next.delete(key);
       } else {
-        next.add(sectionId);
+        next.add(key);
       }
       return next;
     });
   };
 
-  const toggleRevealAll = () => {
-    if (allRevealed) {
-      setRevealedIds(new Set());
-      setSummaryRevealed(false);
-    } else {
-      setRevealedIds(new Set(note.sections.map((s) => s.id)));
-      setSummaryRevealed(true);
+  const clearHoldTimer = () => {
+    if (pointerTrackerRef.current.timer) {
+      clearTimeout(pointerTrackerRef.current.timer);
+      pointerTrackerRef.current.timer = null;
     }
   };
 
-  const setConfidence = (sectionId: string, confidence: RecallConfidence) => {
+  const handleVeilPointerDown = (key: string, e: PointerEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a')) return;
+
+    clearHoldTimer();
+    const downTime = Date.now();
+    pointerTrackerRef.current = {
+      key,
+      downTime,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      didHold: false,
+      timer: setTimeout(() => {
+        if (pointerTrackerRef.current.key !== key || pointerTrackerRef.current.moved) {
+          return;
+        }
+        pointerTrackerRef.current.didHold = true;
+        void hapticLight();
+        setPeekingKeys((prev) => {
+          const next = new Set(prev);
+          next.add(key);
+          return next;
+        });
+      }, HOLD_PEEK_MS),
+    };
+  };
+
+  const handleVeilPointerMove = (e: PointerEvent) => {
+    const tState = pointerTrackerRef.current;
+    if (!tState.key) return;
+    const dx = Math.abs(e.clientX - tState.startX);
+    const dy = Math.abs(e.clientY - tState.startY);
+    if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
+      tState.moved = true;
+      clearHoldTimer();
+    }
+  };
+
+  const handleVeilPointerRelease = (key: string, isTapCandidate: boolean, e?: PointerEvent) => {
+    const target = e?.target as HTMLElement | null;
+    if (target?.closest('a')) return;
+
+    const tState = pointerTrackerRef.current;
+    clearHoldTimer();
+
+    if (tState.key !== key) return;
+    const elapsed = Date.now() - tState.downTime;
+    const wasHolding = tState.didHold;
+    const wasMoved = tState.moved;
+    pointerTrackerRef.current.key = null;
+
+    if (wasHolding || peekingKeys.has(key)) {
+      setPeekingKeys((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      return;
+    }
+
+    if (isTapCandidate && !wasMoved && elapsed < HOLD_PEEK_MS) {
+      void hapticLight();
+      toggleLockKey(key);
+    }
+  };
+
+  const handleGradeActiveSection = (confidence: RecallConfidence) => {
+    const targetSection =
+      note.sections.find((s) => s.id === activeSectionId) ?? note.sections[0];
+    if (!targetSection) return;
+
+    if (confidence === 'clear') {
+      void hapticSuccess();
+    } else {
+      void hapticMedium();
+    }
+
     const now = Date.now();
+    const updatedSections = note.sections.map((sec) =>
+      sec.id === targetSection.id
+        ? {
+            ...sec,
+            recallConfidence: confidence,
+            lastRecalledAt: now,
+          }
+        : sec,
+    );
+
     onUpdateNote({
       ...note,
-      sections: note.sections.map((sec) =>
-        sec.id === sectionId
-          ? {
-              ...sec,
-              recallConfidence: confidence,
-              lastRecalledAt: now,
-            }
-          : sec,
-      ),
+      sections: updatedSections,
     });
+
+    const currentIdx = updatedSections.findIndex((s) => s.id === targetSection.id);
+    const nextUntested =
+      updatedSections.slice(currentIdx + 1).find((s) => s.recallConfidence === 'untested') ??
+      updatedSections.find((s) => s.id !== targetSection.id && s.recallConfidence === 'untested') ??
+      updatedSections[currentIdx + 1] ??
+      null;
+
+    if (nextUntested) {
+      setActiveSectionId(nextUntested.id);
+      requestAnimationFrame(() => {
+        sectionRefs.current[nextUntested.id]?.scrollIntoView({
+          block: 'center',
+          behavior: 'smooth',
+        });
+      });
+    }
   };
 
   const handleFinishSession = async () => {
@@ -106,6 +280,13 @@ export function ActiveRecallView({
     }
     onExitRecall();
   };
+
+  const activeSectionIdx = Math.max(
+    0,
+    note.sections.findIndex((s) => s.id === activeSectionId),
+  );
+  const activeSection = note.sections[activeSectionIdx] ?? note.sections[0];
+  const progressPct = stats.total > 0 ? Math.round((stats.tested / stats.total) * 100) : 0;
 
   return (
     <div
@@ -148,23 +329,13 @@ export function ActiveRecallView({
             </span>
           </button>
 
-          <span
-            className="cx-mono cx-tabular"
-            style={{
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              padding: '4px 10px',
-              borderRadius: '999px',
-              backgroundColor: 'var(--cx-accent-secondary-soft)',
-              color: 'var(--cx-accent-secondary-on-soft)',
-            }}
-          >
+          <span className="cx-micro-label" style={{ color: 'var(--cx-accent)' }}>
             {t('recall.testedProgress', { tested: stats.tested, total: stats.total })}
           </span>
         </div>
       </header>
 
-      {/* Main Retrieval Practice Stream */}
+      {/* Main Retrieval Practice Stream (Continuous Edge-to-Edge Paper Sheet) */}
       <main
         style={{
           flex: '1 1 auto',
@@ -174,7 +345,7 @@ export function ActiveRecallView({
           paddingTop: '1.1rem',
           paddingLeft: 'max(1rem, var(--cx-safe-left))',
           paddingRight: 'max(1rem, var(--cx-safe-right))',
-          paddingBottom: 'calc(6.5rem + var(--cx-safe-bottom))',
+          paddingBottom: 'calc(8.5rem + var(--cx-safe-bottom))',
         }}
       >
         <div
@@ -187,7 +358,7 @@ export function ActiveRecallView({
             className="cx-heading"
             style={{
               margin: 0,
-              fontSize: 'var(--cx-text-xl)',
+              fontSize: 'var(--cx-title-size)',
               fontWeight: 600,
               color: 'var(--cx-ink)',
             }}
@@ -228,41 +399,48 @@ export function ActiveRecallView({
             </p>
             <button
               type="button"
-              className="cx-interactive"
+              className="cx-micro-label cx-interactive"
               onClick={toggleRevealAll}
               style={{
-                minHeight: '40px',
-                padding: '0 12px',
+                minHeight: '36px',
+                padding: '0 8px',
                 border: '1px solid var(--cx-border)',
-                borderRadius: 'var(--cx-radius-md)',
-                backgroundColor: 'var(--cx-surface)',
+                borderRadius: 'var(--cx-radius-sm)',
+                backgroundColor: 'transparent',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                fontSize: 'var(--cx-text-xs)',
-                fontWeight: 500,
                 color: 'var(--cx-ink-secondary)',
               }}
             >
-              {allRevealed ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+              {allRevealed ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
               <span>{allRevealed ? t('recall.hideAll') : t('recall.revealAll')}</span>
             </button>
           </div>
         </div>
 
-        {/* Section Prompts */}
+        {/* Section Prompts with Granular Per-Paragraph Interactive Veils */}
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {note.sections.map((section, idx) => {
-            const isRevealed = revealedIds.has(section.id);
             const confidence = section.recallConfidence;
+            const isSelected = activeSection?.id === section.id;
+            const paragraphs = sectionParagraphs.get(section.id) ?? [''];
 
             return (
               <section
                 key={section.id}
+                ref={(el) => {
+                  sectionRefs.current[section.id] = el;
+                }}
                 aria-label={t('recall.sectionAria', { num: idx + 1 })}
+                onClick={() => setActiveSectionId(section.id)}
                 style={{
-                  paddingBlock: '1.15rem',
+                  paddingBlock: '1.1rem',
+                  paddingLeft: isSelected ? '0.75rem' : 0,
+                  borderLeft: isSelected ? '2px solid var(--cx-accent)' : '2px solid transparent',
                   borderBottom: '1px solid var(--cx-border)',
+                  transition:
+                    'padding-left var(--cx-duration-fast) var(--cx-ease), border-color var(--cx-duration-fast) var(--cx-ease)',
                 }}
               >
                 <div
@@ -272,186 +450,149 @@ export function ActiveRecallView({
                     justifyContent: 'space-between',
                     gap: '0.75rem',
                     marginBottom: '0.75rem',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: 'var(--cx-radius-md)',
-                    backgroundColor: 'var(--cx-accent-secondary-soft)',
                   }}
                 >
-                  <h2
-                    className="cx-heading"
-                    style={{
-                      margin: 0,
-                      fontSize: 'var(--cx-text-lg)',
-                      fontWeight: 600,
-                      color: section.cue.trim() ? 'var(--cx-ink)' : 'var(--cx-ink-muted)',
-                      fontStyle: section.cue.trim() ? 'normal' : 'italic',
-                    }}
-                  >
-                    {section.cue.trim() || t('recall.sectionWithoutCue')}
-                  </h2>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      className="cx-micro-label"
+                      style={{
+                        color: isSelected ? 'var(--cx-accent)' : 'var(--cx-ink-muted)',
+                        marginBottom: '4px',
+                      }}
+                    >
+                      {String(idx + 1).padStart(2, '0')} · {t('editor.cueLabel')}
+                    </div>
+                    <h2
+                      className="cx-heading"
+                      style={{
+                        margin: 0,
+                        fontSize: 'var(--cx-text-lg)',
+                        fontWeight: 600,
+                        color: section.cue.trim() ? 'var(--cx-ink)' : 'var(--cx-ink-muted)',
+                        fontStyle: section.cue.trim() ? 'normal' : 'italic',
+                      }}
+                    >
+                      {section.cue.trim() || t('recall.sectionWithoutCue')}
+                    </h2>
+                  </div>
 
                   {confidence !== 'untested' && (
                     <span
+                      className="cx-micro-label"
                       style={{
                         flexShrink: 0,
-                        fontSize: '0.72rem',
-                        fontWeight: 600,
-                        padding: '2px 9px',
-                        borderRadius: '999px',
-                        backgroundColor:
-                          confidence === 'clear'
-                            ? 'var(--cx-accent-soft)'
-                            : 'var(--cx-accent-warm-soft)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
                         color:
                           confidence === 'clear'
-                            ? 'var(--cx-accent-on-soft)'
-                            : 'var(--cx-accent-warm-on-soft)',
+                            ? 'var(--cx-accent)'
+                            : 'var(--cx-ink-secondary)',
                       }}
                     >
-                      {confidence === 'clear'
-                        ? t('recall.statusClear')
-                        : t('recall.statusFuzzy')}
+                      {confidence === 'clear' && <CheckIcon size={13} />}
+                      <span>
+                        {confidence === 'clear'
+                          ? t('recall.statusClear')
+                          : t('recall.statusFuzzy')}
+                      </span>
                     </span>
                   )}
                 </div>
 
-                {!isRevealed ? (
-                  <button
-                    type="button"
-                    className="cx-veil cx-interactive"
-                    onClick={() => toggleRevealSection(section.id)}
-                    style={{
-                      width: '100%',
-                      minHeight: '64px',
-                      padding: '1rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.55rem',
-                      color: 'var(--cx-accent-secondary-on-soft)',
-                      fontWeight: 600,
-                      fontSize: 'var(--cx-text-sm)',
-                    }}
-                  >
-                    <EyeIcon size={18} />
-                    <span>{t('recall.peekAnswer')}</span>
-                  </button>
-                ) : (
-                  <div
-                    className="cx-reveal-content"
-                    style={{
-                      padding: '0.95rem 1rem',
-                      backgroundColor: 'var(--cx-surface)',
-                      border: '1px solid var(--cx-border)',
-                      borderRadius: 'var(--cx-radius-md)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'flex-end',
-                        marginBottom: '0.35rem',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="cx-interactive"
-                        onClick={() => toggleRevealSection(section.id)}
+                {/* Granular Per-Paragraph Interactive Veils */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                  {paragraphs.map((para, pIdx) => {
+                    const veilKey = `${section.id}:${pIdx}`;
+                    const isPeeking = peekingKeys.has(veilKey);
+                    const isLocked = lockedKeys.has(veilKey);
+                    const isVisible = isPeeking || isLocked;
+
+                    return (
+                      <div
+                        key={veilKey}
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isVisible}
+                        onPointerDown={(e) => {
+                          setActiveSectionId(section.id);
+                          handleVeilPointerDown(veilKey, e);
+                        }}
+                        onPointerMove={handleVeilPointerMove}
+                        onPointerUp={(e) => handleVeilPointerRelease(veilKey, true, e)}
+                        onPointerCancel={(e) => handleVeilPointerRelease(veilKey, false, e)}
+                        onPointerLeave={(e) => handleVeilPointerRelease(veilKey, false, e)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            void hapticLight();
+                            toggleLockKey(veilKey);
+                          }
+                        }}
+                        onContextMenu={(e) => e.preventDefault()}
+                        className={isVisible ? 'cx-reveal-content' : 'cx-veil cx-interactive'}
                         style={{
-                          minHeight: '34px',
-                          padding: '2px 8px',
-                          border: 'none',
-                          borderRadius: 'var(--cx-radius-sm)',
-                          backgroundColor: 'transparent',
-                          color: 'var(--cx-ink-muted)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          fontSize: 'var(--cx-text-xs)',
+                          width: '100%',
+                          minHeight: isVisible ? 'auto' : '56px',
+                          padding: isVisible ? '0.6rem 0.75rem' : '0.85rem 0.9rem',
+                          borderLeft: isVisible
+                            ? `2px solid ${isPeeking ? 'var(--cx-accent)' : 'var(--cx-border-strong)'}`
+                            : undefined,
+                          borderTop: isVisible ? '1px solid var(--cx-border)' : undefined,
+                          borderRight: isVisible ? '1px solid var(--cx-border)' : undefined,
+                          borderBottom: isVisible ? '1px solid var(--cx-border)' : undefined,
+                          backgroundColor: isVisible ? 'var(--cx-surface)' : undefined,
+                          touchAction: 'pan-y',
+                          userSelect: 'none',
+                          WebkitUserSelect: 'none',
+                          cursor: 'pointer',
                         }}
                       >
-                        <EyeOffIcon size={15} />
-                        <span>{t('recall.hideAnswer')}</span>
-                      </button>
-                    </div>
-
-                    {renderMarkdown(section.notes, {
-                      onOpenNoteLink: onOpenNoteByTitle,
-                      emptyFallback: t('recall.emptySectionAnswer'),
-                    })}
-
-                    {/* Non-Judgmental Retrieval Clarity Controls */}
-                    <div
-                      style={{
-                        marginTop: '1rem',
-                        paddingTop: '0.8rem',
-                        borderTop: '1px solid var(--cx-border)',
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setConfidence(section.id, 'fuzzy')}
-                        aria-pressed={confidence === 'fuzzy'}
-                        style={{
-                          flex: '1 1 130px',
-                          minHeight: '48px',
-                          padding: '0 0.85rem',
-                          borderRadius: 'var(--cx-radius-md)',
-                          border: `1px solid ${
-                            confidence === 'fuzzy' ? 'var(--cx-accent-warm)' : 'var(--cx-border)'
-                          }`,
-                          backgroundColor:
-                            confidence === 'fuzzy'
-                              ? 'var(--cx-accent-warm-soft)'
-                              : 'var(--cx-bg)',
-                          color:
-                            confidence === 'fuzzy'
-                              ? 'var(--cx-accent-warm-on-soft)'
-                              : 'var(--cx-ink-secondary)',
-                          fontWeight: 600,
-                          fontSize: 'var(--cx-text-sm)',
-                        }}
-                      >
-                        {t('recall.markFuzzy')}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setConfidence(section.id, 'clear')}
-                        aria-pressed={confidence === 'clear'}
-                        style={{
-                          flex: '1 1 130px',
-                          minHeight: '48px',
-                          padding: '0 0.85rem',
-                          borderRadius: 'var(--cx-radius-md)',
-                          border: `1px solid ${
-                            confidence === 'clear' ? 'var(--cx-accent)' : 'var(--cx-border)'
-                          }`,
-                          backgroundColor:
-                            confidence === 'clear'
-                              ? 'var(--cx-accent-soft)'
-                              : 'var(--cx-bg)',
-                          color:
-                            confidence === 'clear'
-                              ? 'var(--cx-accent-on-soft)'
-                              : 'var(--cx-ink-secondary)',
-                          fontWeight: 600,
-                          fontSize: 'var(--cx-text-sm)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        {confidence === 'clear' && <CheckIcon size={16} />}
-                        <span>{t('recall.markClear')}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
+                        {!isVisible ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '0.5rem',
+                              color: 'var(--cx-ink-secondary)',
+                            }}
+                          >
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.5rem',
+                                fontSize: 'var(--cx-text-sm)',
+                                fontWeight: 500,
+                              }}
+                            >
+                              <EyeIcon size={16} />
+                              <span>{t('recall.peekAnswer')}</span>
+                            </span>
+                            <span className="cx-micro-label">{t('recall.holdOrTapHint')}</span>
+                          </div>
+                        ) : (
+                          <div>
+                            <div
+                              className="cx-micro-label"
+                              style={{
+                                marginBottom: '0.35rem',
+                                color: isPeeking ? 'var(--cx-accent)' : 'var(--cx-ink-muted)',
+                              }}
+                            >
+                              {isPeeking ? t('recall.peekingLabel') : t('recall.lockedLabel')}
+                            </div>
+                            {renderMarkdown(para, {
+                              onOpenNoteLink: onOpenNoteByTitle,
+                              emptyFallback: t('recall.emptySectionAnswer'),
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </section>
             );
           })}
@@ -461,142 +602,231 @@ export function ActiveRecallView({
         <section
           aria-label={t('recall.summaryAria')}
           style={{
-            marginTop: '1.25rem',
-            paddingTop: '1.1rem',
-            borderTop: '2px solid var(--cx-border-strong)',
+            marginTop: '1.1rem',
+            paddingTop: '1rem',
+            borderTop: '1px solid var(--cx-border-strong)',
           }}
         >
           <h2
-            className="cx-heading"
+            className="cx-micro-label"
             style={{
               margin: 0,
               marginBottom: '0.65rem',
-              fontSize: 'var(--cx-text-base)',
-              fontWeight: 600,
+              color: 'var(--cx-accent)',
             }}
           >
             {t('recall.summaryHeading')}
           </h2>
 
-          {!summaryRevealed ? (
-            <button
-              type="button"
-              className="cx-veil cx-interactive"
-              onClick={() => setSummaryRevealed(true)}
-              style={{
-                width: '100%',
-                minHeight: '64px',
-                padding: '1rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.55rem',
-                color: 'var(--cx-accent-secondary-on-soft)',
-                fontWeight: 600,
-                fontSize: 'var(--cx-text-sm)',
-              }}
-            >
-              <EyeIcon size={18} />
-              <span>{t('recall.testAndRevealSummary')}</span>
-            </button>
-          ) : (
-            <div
-              className="cx-reveal-content"
-              style={{
-                padding: '0.95rem 1rem',
-                backgroundColor: 'var(--cx-surface)',
-                border: '1px solid var(--cx-border)',
-                borderRadius: 'var(--cx-radius-md)',
-              }}
-            >
+          {(() => {
+            const summaryKey = 'summary';
+            const isPeeking = peekingKeys.has(summaryKey);
+            const isLocked = lockedKeys.has(summaryKey);
+            const isVisible = isPeeking || isLocked;
+
+            return (
               <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={isVisible}
+                onPointerDown={(e) => handleVeilPointerDown(summaryKey, e)}
+                onPointerMove={handleVeilPointerMove}
+                onPointerUp={(e) => handleVeilPointerRelease(summaryKey, true, e)}
+                onPointerCancel={(e) => handleVeilPointerRelease(summaryKey, false, e)}
+                onPointerLeave={(e) => handleVeilPointerRelease(summaryKey, false, e)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    void hapticLight();
+                    toggleLockKey(summaryKey);
+                  }
+                }}
+                onContextMenu={(e) => e.preventDefault()}
+                className={isVisible ? 'cx-reveal-content' : 'cx-veil cx-interactive'}
                 style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  marginBottom: '0.35rem',
+                  width: '100%',
+                  minHeight: isVisible ? 'auto' : '58px',
+                  padding: isVisible ? '0.65rem 0.75rem' : '0.85rem 0.9rem',
+                  borderLeft: isVisible
+                    ? `2px solid ${isPeeking ? 'var(--cx-accent)' : 'var(--cx-border-strong)'}`
+                    : undefined,
+                  borderTop: isVisible ? '1px solid var(--cx-border)' : undefined,
+                  borderRight: isVisible ? '1px solid var(--cx-border)' : undefined,
+                  borderBottom: isVisible ? '1px solid var(--cx-border)' : undefined,
+                  backgroundColor: isVisible ? 'var(--cx-surface)' : undefined,
+                  touchAction: 'pan-y',
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
+                  cursor: 'pointer',
                 }}
               >
-                <button
-                  type="button"
-                  className="cx-interactive"
-                  onClick={() => setSummaryRevealed(false)}
-                  style={{
-                    minHeight: '34px',
-                    padding: '2px 8px',
-                    border: 'none',
-                    borderRadius: 'var(--cx-radius-sm)',
-                    backgroundColor: 'transparent',
-                    color: 'var(--cx-ink-muted)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: 'var(--cx-text-xs)',
-                  }}
-                >
-                  <EyeOffIcon size={15} />
-                  <span>{t('recall.hideSummary')}</span>
-                </button>
+                {!isVisible ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                      color: 'var(--cx-ink-secondary)',
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        fontSize: 'var(--cx-text-sm)',
+                        fontWeight: 500,
+                      }}
+                    >
+                      <EyeIcon size={16} />
+                      <span>{t('recall.testAndRevealSummary')}</span>
+                    </span>
+                    <span className="cx-micro-label">{t('recall.holdOrTapHint')}</span>
+                  </div>
+                ) : (
+                  <div>
+                    <div
+                      className="cx-micro-label"
+                      style={{
+                        marginBottom: '0.35rem',
+                        color: isPeeking ? 'var(--cx-accent)' : 'var(--cx-ink-muted)',
+                      }}
+                    >
+                      {isPeeking ? t('recall.peekingLabel') : t('recall.lockedLabel')}
+                    </div>
+                    {renderMarkdown(note.summary, {
+                      onOpenNoteLink: onOpenNoteByTitle,
+                      emptyFallback: t('recall.emptySummary'),
+                    })}
+                  </div>
+                )}
               </div>
-              {renderMarkdown(note.summary, {
-                onOpenNoteLink: onOpenNoteByTitle,
-                emptyFallback: t('recall.emptySummary'),
-              })}
-            </div>
-          )}
+            );
+          })()}
         </section>
       </main>
 
-      {/* Thumb-Zone Session Footer */}
-      <footer
-        style={{
-          position: 'fixed',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 25,
-          backgroundColor: 'var(--cx-surface)',
-          borderTop: '1px solid var(--cx-border)',
-          paddingBottom: 'var(--cx-safe-bottom)',
-          paddingLeft: 'max(1rem, var(--cx-safe-left))',
-          paddingRight: 'max(1rem, var(--cx-safe-right))',
-        }}
-      >
+      {/* Ergonomic Full-Thumb-Zone Bottom Grading Bar + Progress Track */}
+      <footer className="cx-recall-grading-bar">
+        {/* Progress Bar */}
+        <div
+          aria-hidden="true"
+          style={{
+            width: '100%',
+            height: '3px',
+            backgroundColor: 'var(--cx-border)',
+          }}
+        >
+          <div
+            style={{
+              width: `${progressPct}%`,
+              height: '100%',
+              backgroundColor: 'var(--cx-accent)',
+              transition: 'width 160ms var(--cx-ease)',
+            }}
+          />
+        </div>
+
         <div
           style={{
             maxWidth: '72ch',
             marginInline: 'auto',
-            minHeight: '60px',
+            padding: '0.55rem max(1rem, var(--cx-safe-right)) 0.65rem max(1rem, var(--cx-safe-left))',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.75rem',
+            flexDirection: 'column',
+            gap: '0.5rem',
           }}
         >
           <div
-            className="cx-mono cx-tabular"
-            style={{ fontSize: 'var(--cx-text-xs)', color: 'var(--cx-ink-secondary)' }}
-          >
-            <span>{t('recall.summaryClearCount', { count: stats.clear })}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{t('recall.summaryFuzzyCount', { count: stats.fuzzy })}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void handleFinishSession()}
             style={{
-              minHeight: '48px',
-              padding: '0 1.15rem',
-              border: 'none',
-              borderRadius: 'var(--cx-radius-md)',
-              backgroundColor: 'var(--cx-accent)',
-              color: 'var(--cx-accent-ink)',
-              fontWeight: 600,
-              fontSize: 'var(--cx-text-sm)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
             }}
           >
-            {t('recall.finishSession')}
-          </button>
+            <div className="cx-micro-label">
+              <span>
+                {String(activeSectionIdx + 1).padStart(2, '0')} /{' '}
+                {String(Math.max(1, note.sections.length)).padStart(2, '0')}
+              </span>
+              <span aria-hidden="true"> · </span>
+              <span>{t('recall.summaryClearCount', { count: stats.clear })}</span>
+              <span aria-hidden="true"> · </span>
+              <span>{t('recall.summaryFuzzyCount', { count: stats.fuzzy })}</span>
+            </div>
+
+            <button
+              type="button"
+              className="cx-micro-label cx-interactive"
+              onClick={() => void handleFinishSession()}
+              style={{
+                minHeight: '32px',
+                padding: '0 8px',
+                border: '1px solid var(--cx-border)',
+                borderRadius: 'var(--cx-radius-sm)',
+                backgroundColor: 'transparent',
+                color: 'var(--cx-ink)',
+              }}
+            >
+              {t('recall.finishSession')}
+            </button>
+          </div>
+
+          {activeSection && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '45fr 55fr',
+                gap: '8px',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleGradeActiveSection('fuzzy')}
+                aria-pressed={activeSection.recallConfidence === 'fuzzy'}
+                style={{
+                  minHeight: '52px',
+                  padding: '0 0.75rem',
+                  borderRadius: 'var(--cx-radius-md)',
+                  border: '1px solid var(--cx-border-strong)',
+                  backgroundColor:
+                    activeSection.recallConfidence === 'fuzzy'
+                      ? 'var(--cx-surface-hover)'
+                      : 'var(--cx-bg)',
+                  color: 'var(--cx-ink)',
+                  fontWeight: 600,
+                  fontSize: 'var(--cx-text-sm)',
+                }}
+              >
+                {t('recall.markFuzzy')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleGradeActiveSection('clear')}
+                aria-pressed={activeSection.recallConfidence === 'clear'}
+                style={{
+                  minHeight: '52px',
+                  padding: '0 0.75rem',
+                  borderRadius: 'var(--cx-radius-md)',
+                  border: 'none',
+                  backgroundColor: 'var(--cx-accent)',
+                  color: 'var(--cx-accent-ink)',
+                  fontWeight: 600,
+                  fontSize: 'var(--cx-text-sm)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                }}
+              >
+                <CheckIcon size={16} />
+                <span>{t('recall.markClear')}</span>
+              </button>
+            </div>
+          )}
         </div>
       </footer>
     </div>

@@ -520,14 +520,28 @@
 /* Tactile Paper Veil (Active Recall Signature Motion) */
 .cx-veil {
   border: 1px dashed var(--cx-border-strong);
-  border-radius: var(--cx-radius-md);
+  border-radius: var(--cx-radius-sm);
   background-color: var(--cx-surface-subtle);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background-color var(--cx-duration-fast) var(--cx-ease),
     border-color var(--cx-duration-fast) var(--cx-ease);
 }
 
 .cx-reveal-content {
-  animation: cxPaperReveal var(--cx-duration-base) var(--cx-ease-out-expo);
+  animation: cxPaperReveal 140ms var(--cx-ease);
+}
+
+.cx-recall-grading-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  background-color: var(--cx-surface);
+  border-top: 1px solid var(--cx-border);
+  padding-bottom: var(--cx-safe-bottom);
 }
 
 @keyframes cxFadeIn {
