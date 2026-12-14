@@ -48,11 +48,17 @@
     opacity: 0.88;
   }
 
+  button,
+  a,
+  [role='button'],
+  [role='tab'] {
+    touch-action: manipulation;
+  }
+
   button {
     font-family: inherit;
     color: inherit;
     cursor: pointer;
-    touch-action: manipulation;
   }
 
   button:disabled {
@@ -105,12 +111,22 @@
 }
 
 .cx-heading {
-  font-family: var(--cx-tabular-font);
-  font-weight: 800;
+  font-family: var(--cx-font-serif);
+  font-weight: 600;
   font-optical-sizing: auto;
   letter-spacing: -0.02em;
-  line-height: 1.22;
+  line-height: 1.25;
   text-wrap: balance;
+}
+
+.cx-micro-label {
+  font-family: var(--cx-font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-ink-muted);
 }
 
 .cx-cue-text {
@@ -126,6 +142,10 @@
   line-height: var(--cx-body-lh);
   letter-spacing: var(--cx-body-tracking);
   text-wrap: pretty;
+}
+
+.cx-prose p + p {
+  margin-top: 0.85em;
 }
 
 .cx-measure {
@@ -455,7 +475,7 @@
 .cx-veil {
   border: 1px dashed var(--cx-border-strong);
   border-radius: var(--cx-radius-md);
-  background-color: var(--cx-accent-secondary-soft);
+  background-color: var(--cx-surface-subtle);
   transition: background-color var(--cx-duration-fast) var(--cx-ease),
     border-color var(--cx-duration-fast) var(--cx-ease);
 }

@@ -361,11 +361,10 @@ export function CornellEditor({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <span
-              className="cx-mono cx-tabular"
+              className="cx-micro-label"
               role="status"
               aria-live="polite"
               style={{
-                fontSize: '0.74rem',
                 color:
                   saveStateSignal.value === 'error'
                     ? 'var(--cx-danger)'
@@ -444,10 +443,11 @@ export function CornellEditor({
               minRows={1}
               className="cx-heading"
               style={{
-                fontSize: 'var(--cx-text-2xl)',
+                fontSize: 'var(--cx-title-size)',
                 fontWeight: 600,
+                letterSpacing: '-0.02em',
                 color: 'var(--cx-ink)',
-                lineHeight: 1.24,
+                lineHeight: 1.25,
               }}
             />
           ) : (
@@ -455,8 +455,10 @@ export function CornellEditor({
               className="cx-heading"
               style={{
                 margin: 0,
-                fontSize: 'var(--cx-text-2xl)',
+                fontSize: 'var(--cx-title-size)',
                 fontWeight: 600,
+                letterSpacing: '-0.02em',
+                lineHeight: 1.25,
                 color: 'var(--cx-ink)',
               }}
             >
@@ -520,6 +522,7 @@ export function CornellEditor({
                 >
                   <button
                     type="button"
+                    className="cx-micro-label cx-interactive"
                     onClick={() =>
                       commitUpdate({ status: nextNoteStatus(note.status) })
                     }
@@ -527,43 +530,39 @@ export function CornellEditor({
                       status: formatStatusLabel(note.status),
                     })}
                     style={{
-                      minHeight: '30px',
-                      padding: '2px 10px',
-                      borderRadius: '999px',
-                      border: '1px solid var(--cx-border)',
-                      backgroundColor:
-                        note.status === 'needs_review'
-                          ? 'var(--cx-accent-warm-soft)'
-                          : note.status === 'completed'
-                            ? 'var(--cx-accent-soft)'
-                            : 'var(--cx-surface-subtle)',
+                      minHeight: '32px',
+                      padding: '2px 0',
+                      border: 'none',
+                      borderBottom: `1px solid ${
+                        note.status === 'completed' || note.status === 'needs_review'
+                          ? 'var(--cx-accent)'
+                          : 'var(--cx-border-strong)'
+                      }`,
+                      backgroundColor: 'transparent',
                       color:
-                        note.status === 'needs_review'
-                          ? 'var(--cx-accent-warm-on-soft)'
-                          : note.status === 'completed'
-                            ? 'var(--cx-accent-on-soft)'
-                            : 'var(--cx-ink-secondary)',
-                      fontWeight: 600,
-                      fontSize: '0.75rem',
+                        note.status === 'completed' || note.status === 'needs_review'
+                          ? 'var(--cx-accent)'
+                          : 'var(--cx-ink-secondary)',
                     }}
                   >
                     {formatStatusLabel(note.status)}
                   </button>
 
-                  <span>{notebookName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="cx-mono cx-tabular">{formatFullDate(note.updatedAt)}</span>
+                  <span className="cx-micro-label" style={{ color: 'var(--cx-ink-secondary)' }}>
+                    {notebookName}
+                  </span>
+                  <span aria-hidden="true" style={{ color: 'var(--cx-ink-muted)' }}>·</span>
+                  <span className="cx-micro-label">{formatFullDate(note.updatedAt)}</span>
                   {note.tags.slice(0, 3).map((tag) => (
                     <span
                       key={tag}
-                      className="cx-mono"
-                      style={{ color: 'var(--cx-ink-muted)' }}
+                      className="cx-micro-label"
                     >
                       #{tag}
                     </span>
                   ))}
                   {note.tags.length > 3 && (
-                    <span className="cx-mono cx-tabular" style={{ color: 'var(--cx-ink-muted)' }}>
+                    <span className="cx-micro-label">
                       +{note.tags.length - 3}
                     </span>
                   )}
@@ -571,20 +570,19 @@ export function CornellEditor({
 
                 <button
                   type="button"
-                  className="cx-interactive"
+                  className="cx-micro-label cx-interactive"
                   onClick={() => setMetaExpanded((v) => !v)}
                   aria-expanded={metaExpanded}
                   style={{
                     minHeight: '36px',
-                    padding: '4px 10px',
-                    borderRadius: 'var(--cx-radius-md)',
-                    border: '1px solid var(--cx-border)',
-                    backgroundColor: 'var(--cx-surface)',
+                    padding: '4px 6px',
+                    border: 'none',
+                    borderRadius: 'var(--cx-radius-sm)',
+                    backgroundColor: 'transparent',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '4px',
-                    fontSize: 'var(--cx-text-xs)',
-                    color: 'var(--cx-ink-secondary)',
+                    color: metaExpanded ? 'var(--cx-accent)' : 'var(--cx-ink-secondary)',
                   }}
                 >
                   <span>{t('editor.detailToggle')}</span>
@@ -596,10 +594,8 @@ export function CornellEditor({
                 <div
                   style={{
                     marginTop: '0.75rem',
-                    padding: '0.85rem',
-                    border: '1px solid var(--cx-border)',
-                    borderRadius: 'var(--cx-radius-md)',
-                    backgroundColor: 'var(--cx-surface)',
+                    paddingTop: '0.85rem',
+                    borderTop: '1px solid var(--cx-border)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '0.75rem',
@@ -849,14 +845,11 @@ export function CornellEditor({
           </div>
         )}
 
-        {/* Cornell Cue + Notes Writing Sheet */}
+        {/* Cornell Cue + Notes Continuous Paper Sheet */}
         <div
           style={{
             marginTop: 'var(--cx-section-gap)',
-            backgroundColor: 'var(--cx-surface)',
-            border: '1px solid var(--cx-border)',
-            borderRadius: 'var(--cx-radius-md)',
-            overflow: 'hidden',
+            backgroundColor: 'var(--cx-bg)',
           }}
         >
           {resolvedLayout === 'split' && (
@@ -868,23 +861,19 @@ export function CornellEditor({
               }}
             >
               <div
-                className="cx-mono"
+                className="cx-micro-label"
                 style={{
-                  padding: '0.6rem var(--cx-cell-pad)',
-                  backgroundColor: 'var(--cx-accent-secondary-soft)',
-                  borderRight: '1px solid var(--cx-border-strong)',
-                  fontSize: 'var(--cx-text-xs)',
-                  fontWeight: 600,
-                  color: 'var(--cx-accent-secondary-on-soft)',
+                  padding: '0.6rem var(--cx-cell-pad) 0.6rem 0',
+                  borderRight: '1px solid var(--cx-border)',
+                  color: 'var(--cx-accent)',
                 }}
               >
                 {t('editor.splitCueHeader')}
               </div>
               <div
+                className="cx-micro-label"
                 style={{
-                  padding: '0.6rem var(--cx-cell-pad)',
-                  fontSize: 'var(--cx-text-xs)',
-                  fontWeight: 600,
+                  padding: '0.6rem 0 0.6rem var(--cx-cell-pad)',
                   color: 'var(--cx-ink-secondary)',
                 }}
               >
@@ -908,9 +897,8 @@ export function CornellEditor({
                 >
                   <div
                     style={{
-                      padding: 'var(--cx-cell-pad)',
-                      backgroundColor: 'var(--cx-accent-secondary-soft)',
-                      borderRight: '1px solid var(--cx-border-strong)',
+                      padding: 'var(--cx-cell-pad) var(--cx-cell-pad) var(--cx-cell-pad) 0',
+                      borderRight: '1px solid var(--cx-border)',
                     }}
                   >
                     {canEdit ? (
@@ -954,7 +942,7 @@ export function CornellEditor({
                   <div
                     style={{
                       position: 'relative',
-                      padding: 'var(--cx-cell-pad)',
+                      padding: 'var(--cx-cell-pad) 0 var(--cx-cell-pad) var(--cx-cell-pad)',
                     }}
                   >
                     {canEdit && !isFocusMode && note.sections.length > 1 && (
@@ -1029,7 +1017,7 @@ export function CornellEditor({
               <div
                 key={section.id}
                 style={{
-                  borderBottom: isLast ? 'none' : '1px solid var(--cx-border-strong)',
+                  borderBottom: isLast ? 'none' : '1px solid var(--cx-border)',
                 }}
               >
                 {showCue && (
@@ -1039,19 +1027,16 @@ export function CornellEditor({
                       alignItems: 'flex-start',
                       justifyContent: 'space-between',
                       gap: '0.5rem',
-                      padding: '0.75rem var(--cx-cell-pad)',
-                      backgroundColor: 'var(--cx-accent-secondary-soft)',
+                      padding: '0.85rem 0',
                       borderBottom: showNotes ? '1px solid var(--cx-border)' : 'none',
                     }}
                   >
                     <div style={{ flex: '1 1 auto', minWidth: 0 }}>
                       <div
-                        className="cx-mono"
+                        className="cx-micro-label"
                         style={{
-                          fontSize: '0.72rem',
-                          fontWeight: 600,
-                          color: 'var(--cx-accent-secondary-on-soft)',
-                          marginBottom: '3px',
+                          color: 'var(--cx-accent)',
+                          marginBottom: '4px',
                         }}
                       >
                         {t('editor.cueLabel')}
@@ -1118,12 +1103,10 @@ export function CornellEditor({
                 )}
 
                 {showNotes && (
-                  <div style={{ padding: 'var(--cx-cell-pad)' }}>
+                  <div style={{ padding: '0.95rem 0' }}>
                     <div
+                      className="cx-micro-label"
                       style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 600,
-                        color: 'var(--cx-ink-muted)',
                         marginBottom: '4px',
                       }}
                     >
@@ -1195,24 +1178,21 @@ export function CornellEditor({
             </div>
           )}
 
-          {/* Anchored Summary Closure Box (Soft Botanical Surface) */}
+          {/* Anchored Summary Closure Block */}
           <section
             aria-label={t('editor.summaryAria')}
             style={{
-              borderTop: '1.5px solid var(--cx-border-strong)',
-              backgroundColor: 'var(--cx-surface-subtle)',
-              padding: 'var(--cx-cell-pad)',
+              borderTop: '1px solid var(--cx-border-strong)',
+              paddingBlock: '1.1rem',
             }}
           >
             <div className="cx-measure">
               <h3
-                className="cx-heading"
+                className="cx-micro-label"
                 style={{
                   margin: 0,
-                  fontSize: 'var(--cx-text-base)',
-                  fontWeight: 600,
-                  color: 'var(--cx-ink)',
-                  marginBottom: '0.45rem',
+                  color: 'var(--cx-accent)',
+                  marginBottom: '0.5rem',
                 }}
               >
                 {t('editor.summaryHeading')}
@@ -1371,11 +1351,7 @@ export function CornellEditor({
                     border: 'none',
                     borderRadius: 'var(--cx-radius-sm)',
                     backgroundColor: active ? 'var(--cx-surface)' : 'transparent',
-                    color: active
-                      ? item.id === 'recall'
-                        ? 'var(--cx-accent-secondary)'
-                        : 'var(--cx-accent)'
-                      : 'var(--cx-ink-secondary)',
+                    color: active ? 'var(--cx-accent)' : 'var(--cx-ink-secondary)',
                     fontWeight: active ? 600 : 500,
                     fontSize: 'var(--cx-text-xs)',
                   }}

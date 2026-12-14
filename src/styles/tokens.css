@@ -53,7 +53,7 @@
 
   /* Perceptual Reading Rhythm */
   --cx-body-lh: 1.65;
-  --cx-body-tracking: 0em;
+  --cx-body-tracking: -0.005em;
 }
 
 [data-theme='dark'] {
@@ -110,7 +110,7 @@
 
   /* Dark-Mode Perceptual Compensation */
   --cx-body-lh: 1.68;
-  --cx-body-tracking: 0.006em;
+  --cx-body-tracking: 0em;
 }
 
 :root {
@@ -121,9 +121,10 @@
 
   /* Fluid clamp() Typographic Scale */
   --cx-font-scale: 1;
+  --cx-title-size: calc(clamp(1.35rem, 4vw, 1.65rem) * var(--cx-font-scale));
   --cx-text-xs: calc(clamp(0.75rem, 0.72rem + 0.14vw, 0.8125rem) * var(--cx-font-scale));
   --cx-text-sm: calc(clamp(0.84rem, 0.80rem + 0.18vw, 0.92rem) * var(--cx-font-scale));
-  --cx-text-base: calc(clamp(0.95rem, 0.91rem + 0.22vw, 1.05rem) * var(--cx-font-scale));
+  --cx-text-base: calc(clamp(1rem, 0.96rem + 0.22vw, 1.0625rem) * var(--cx-font-scale));
   --cx-text-lg: calc(clamp(1.08rem, 1rem + 0.36vw, 1.24rem) * var(--cx-font-scale));
   --cx-text-xl: calc(clamp(1.26rem, 1.14rem + 0.62vw, 1.54rem) * var(--cx-font-scale));
   --cx-text-2xl: calc(clamp(1.52rem, 1.32rem + 1.05vw, 2.02rem) * var(--cx-font-scale));
@@ -152,10 +153,10 @@
   --cx-radius-sheet: 16px;
 
   /* Native CSS Motion */
-  --cx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --cx-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --cx-ease: cubic-bezier(0.2, 0, 0, 1);
+  --cx-ease-out-expo: cubic-bezier(0.2, 0, 0, 1);
   --cx-duration-fast: 120ms;
-  --cx-duration-base: 220ms;
+  --cx-duration-base: 160ms;
 
   /* Mobile Safe Areas & Viewport Metrics */
   --cx-safe-top: env(safe-area-inset-top, 0px);
