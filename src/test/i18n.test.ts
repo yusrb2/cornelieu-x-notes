@@ -133,4 +133,22 @@ describe('Offline i18n dictionary and locale switching', () => {
     expect(notebooks[0].name).toBe('Study Guide');
     expect(notes[0].title).toBe('Using the Cornell Method in Cornelieu X');
   });
+
+  it('provides localized mobile UX, cue drawer, gesture, and recall microcopy in id and en', () => {
+    setLocale('id');
+    expect(t('editor.kbdAccessory.jumpCues')).toBe('Cue');
+    expect(t('editor.cueDrawer.pillLabel', { count: 3 })).toBe('Cue (3)');
+    expect(t('library.swipePin')).toBe('Sematkan');
+    expect(t('library.pullToCreateHint')).toBe('Tarik untuk catatan baru');
+    expect(t('recall.markFuzzy')).toBe('Samar · Ulangi');
+    expect(t('recall.markClear')).toBe('Jelas · Ingat');
+
+    setLocale('en');
+    expect(t('editor.kbdAccessory.jumpCues')).toBe('Cues');
+    expect(t('editor.cueDrawer.pillLabel', { count: 3 })).toBe('Cues (3)');
+    expect(t('library.swipePin')).toBe('Pin');
+    expect(t('library.pullToCreateHint')).toBe('Pull to create note');
+    expect(t('recall.markFuzzy')).toBe('Fuzzy · Repeat');
+    expect(t('recall.markClear')).toBe('Clear · Remembered');
+  });
 });
