@@ -602,6 +602,55 @@
   transform: translateY(12px);
 }
 
+/* Cue Bottom Drawer (Non-blocking Thumb Sheet on <600px) */
+.cx-cue-pill {
+  position: fixed;
+  right: max(1rem, var(--cx-safe-right));
+  bottom: calc(58px + var(--cx-safe-bottom) + 0.75rem);
+  z-index: 26;
+  min-height: 44px;
+  padding: 0 0.95rem;
+  border: 1px solid var(--cx-border-strong);
+  border-radius: 999px;
+  background-color: var(--cx-surface);
+  color: var(--cx-accent-on-soft);
+  box-shadow: var(--cx-fab-shadow);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--cx-font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  touch-action: manipulation;
+  transition: transform var(--cx-duration-fast) var(--cx-ease),
+    background-color var(--cx-duration-fast) var(--cx-ease);
+}
+
+.cx-cue-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--cx-keyboard-offset, 0px);
+  z-index: 42;
+  max-height: 56vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--cx-surface);
+  border-top: 1px solid var(--cx-border-strong);
+  border-top-left-radius: var(--cx-radius-sheet);
+  border-top-right-radius: var(--cx-radius-sheet);
+  box-shadow: var(--cx-sheet-shadow);
+  padding-bottom: var(--cx-safe-bottom);
+  animation: cxSheetRise var(--cx-duration-base) var(--cx-ease);
+}
+
+.cx-cue-drawer-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0.25rem max(1rem, var(--cx-safe-right)) 1rem max(1rem, var(--cx-safe-left));
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

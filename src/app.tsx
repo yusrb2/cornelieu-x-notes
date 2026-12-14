@@ -34,7 +34,9 @@ import {
   saveNoteImmediate,
   scheduleNoteAutoSave,
   showUndoBanner,
+  softDeleteNoteAction,
   toggleArchiveAction,
+  togglePinAction,
   trashedNotesSignal,
   updatePreferencesAction,
 } from './state/store';
@@ -877,6 +879,17 @@ export function App() {
                   void handleOpenNote(id);
                 }}
                 onCreateNote={() => setTemplateSheetOpen(true)}
+                onTogglePin={
+                  libraryView !== 'trash' && libraryView !== 'archived'
+                    ? (note) => void togglePinAction(note.id)
+                    : undefined
+                }
+                onMoveToTrash={
+                  libraryView !== 'trash'
+                    ? (note) => void softDeleteNoteAction(note.id)
+                    : undefined
+                }
+                enablePullToCreate={libraryView !== 'trash' && libraryView !== 'archived'}
                 emptyTitle={
                   libraryView === 'trash'
                     ? t('library.empty.trashTitle')
@@ -1023,6 +1036,17 @@ export function App() {
             void handleOpenNote(id);
           }}
           onCreateNote={() => setTemplateSheetOpen(true)}
+          onTogglePin={
+            libraryView !== 'trash' && libraryView !== 'archived'
+              ? (note) => void togglePinAction(note.id)
+              : undefined
+          }
+          onMoveToTrash={
+            libraryView !== 'trash'
+              ? (note) => void softDeleteNoteAction(note.id)
+              : undefined
+          }
+          enablePullToCreate={libraryView !== 'trash' && libraryView !== 'archived'}
           emptyTitle={
             libraryView === 'trash'
               ? t('library.empty.trashTitle')

@@ -78,17 +78,18 @@ export function CornellEditor({
   const [tagDraft, setTagDraft] = useState<string>('');
   const [showFormatBar, setShowFormatBar] = useState<boolean>(false);
   const [showOverflow, setShowOverflow] = useState<boolean>(false);
-  const [mobileSectionFilter, setMobileSectionFilter] = useState<'all' | 'cue' | 'notes'>('all');
+  const [cueDrawerOpen, setCueDrawerOpen] = useState<boolean>(false);
 
   const focusedFieldRef = useRef<FocusedField>({
     kind: 'notes',
     sectionId: note.sections[0]?.id ?? '',
   });
   const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     setMode(initialMode);
-    setMobileSectionFilter('all');
+    setCueDrawerOpen(false);
   }, [note.id, initialMode]);
 
   useEffect(() => {
@@ -103,6 +104,8 @@ export function CornellEditor({
       if (e.key === 'Escape') {
         if (showOverflow) {
           setShowOverflow(false);
+        } else if (cueDrawerOpen) {
+          setCueDrawerOpen(false);
         } else if (mode === 'focus' || mode === 'recall') {
           setMode('edit');
         }
@@ -112,6 +115,11 @@ export function CornellEditor({
       if (showOverflow) {
         e.preventDefault();
         setShowOverflow(false);
+        return;
+      }
+      if (cueDrawerOpen) {
+        e.preventDefault();
+        setCueDrawerOpen(false);
         return;
       }
       if (mode === 'recall' || mode === 'focus') {
@@ -125,7 +133,7 @@ export function CornellEditor({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('cx-back-request', onBackRequest);
     };
-  }, [showOverflow, mode]);
+  }, [showOverflow, cueDrawerOpen, mode]);
 
   const resolvedLayout = useMemo<'stacked' | 'split'>(
     () =>
@@ -300,6 +308,12 @@ export function CornellEditor({
     });
   }
 
+  const isCompactStacked = viewportWidth < 600 && resolvedLayout === 'stacked';
+  const nonEmptyCueCount = useMemo(
+    () => note.sections.filter((sec) => sec.cue.trim().length > 0).length,
+    [note.sections],
+  );
+
   const jumpToActiveCue = () => {
     void hapticLight();
     const targetSectionId =
@@ -307,8 +321,16 @@ export function CornellEditor({
         ? focusedFieldRef.current.sectionId
         : note.sections[0]?.id ?? '';
     if (!targetSectionId) return;
-    if (viewportWidth < 600 && resolvedLayout === 'stacked' && mobileSectionFilter === 'notes') {
-      setMobileSectionFilter('all');
+    if (isCompactStacked) {
+      setCueDrawerOpen(true);
+      requestAnimationFrame(() => {
+        const cueEl = textareaRefs.current[`cue-drawer:${targetSectionId}`];
+        if (cueEl) {
+          cueEl.focus();
+          cueEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      });
+      return;
     }
     requestAnimationFrame(() => {
       const cueEl = textareaRefs.current[`cue:${targetSectionId}`];
@@ -838,57 +860,6 @@ export function CornellEditor({
           )}
         </div>
 
-        {/* Compact Mobile Quick-Toggle (Semua | Cue | Notes) */}
-        {viewportWidth < 600 && resolvedLayout === 'stacked' && !isFocusMode && (
-          <div
-            role="group"
-            aria-label={t('editor.columnFocusAria')}
-            style={{
-              marginTop: '0.85rem',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '3px',
-              padding: '3px',
-              borderRadius: 'var(--cx-radius-md)',
-              backgroundColor: 'var(--cx-surface-subtle)',
-            }}
-          >
-            {(
-              [
-                { id: 'all', label: t('editor.filterAll') },
-                { id: 'cue', label: t('editor.filterCueOnly') },
-                { id: 'notes', label: t('editor.filterNotesOnly') },
-              ] as Array<{ id: 'all' | 'cue' | 'notes'; label: string }>
-            ).map((opt) => {
-              const active = mobileSectionFilter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMobileSectionFilter(opt.id)}
-                  aria-pressed={active}
-                  style={{
-                    minHeight: '36px',
-                    padding: '0 10px',
-                    border: 'none',
-                    borderRadius: 'var(--cx-radius-sm)',
-                    backgroundColor: active ? 'var(--cx-surface)' : 'transparent',
-                    color: active
-                      ? opt.id === 'cue'
-                        ? 'var(--cx-accent-secondary-on-soft)'
-                        : 'var(--cx-accent-on-soft)'
-                      : 'var(--cx-ink-secondary)',
-                    fontSize: 'var(--cx-text-xs)',
-                    fontWeight: active ? 600 : 500,
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* Cornell Cue + Notes Continuous Paper Sheet */}
         <div
           style={{
@@ -1039,10 +1010,12 @@ export function CornellEditor({
                         />
                       ) : (
                         renderMarkdown(section.notes, {
-                          onToggleCheckbox: (lineIndex) =>
+                          onToggleCheckbox: (lineIndex) => {
+                            void hapticLight();
                             updateSection(section.id, {
                               notes: toggleChecklistAtLine(section.notes, lineIndex),
-                            }),
+                            });
+                          },
                           onOpenNoteLink: onOpenNoteByTitle,
                           emptyFallback: t('editor.emptyNotes'),
                         })
@@ -1053,18 +1026,21 @@ export function CornellEditor({
               );
             }
 
-            const showCue = mobileSectionFilter !== 'notes';
-            const showNotes = mobileSectionFilter !== 'cue';
+            const showInlineCue = !isCompactStacked;
+            const showNotes = true;
 
             /* Stacked Mobile Portrait Layout */
             return (
               <div
                 key={section.id}
+                ref={(el) => {
+                  sectionRefs.current[section.id] = el;
+                }}
                 style={{
                   borderBottom: isLast ? 'none' : '1px solid var(--cx-border)',
                 }}
               >
-                {showCue && (
+                {showInlineCue && (
                   <div
                     style={{
                       display: 'flex',
@@ -1147,14 +1123,43 @@ export function CornellEditor({
                 )}
 
                 {showNotes && (
-                  <div style={{ padding: '0.95rem 0' }}>
+                  <div style={{ padding: '0.95rem 0', position: 'relative' }}>
                     <div
-                      className="cx-micro-label"
                       style={{
-                        marginBottom: '4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.5rem',
+                        marginBottom: '6px',
                       }}
                     >
-                      {t('editor.notesLabel')}
+                      <div className="cx-micro-label">
+                        {isCompactStacked
+                          ? `${String(idx + 1).padStart(2, '0')} · ${t('editor.notesLabel')}`
+                          : t('editor.notesLabel')}
+                      </div>
+
+                      {isCompactStacked && canEdit && !isFocusMode && note.sections.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeSection(section.id)}
+                          aria-label={t('editor.removeSectionAria', { num: idx + 1 })}
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            border: 'none',
+                            borderRadius: 'var(--cx-radius-sm)',
+                            backgroundColor: 'transparent',
+                            color: 'var(--cx-ink-muted)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <CloseIcon size={15} />
+                        </button>
+                      )}
                     </div>
                     <div className="cx-measure">
                       {canEdit ? (
@@ -1181,10 +1186,12 @@ export function CornellEditor({
                         />
                       ) : (
                         renderMarkdown(section.notes, {
-                          onToggleCheckbox: (lineIndex) =>
+                          onToggleCheckbox: (lineIndex) => {
+                            void hapticLight();
                             updateSection(section.id, {
                               notes: toggleChecklistAtLine(section.notes, lineIndex),
-                            }),
+                            });
+                          },
                           onOpenNoteLink: onOpenNoteByTitle,
                           emptyFallback: t('editor.emptyNotes'),
                         })
@@ -1265,10 +1272,12 @@ export function CornellEditor({
                 />
               ) : (
                 renderMarkdown(note.summary, {
-                  onToggleCheckbox: (lineIndex) =>
+                  onToggleCheckbox: (lineIndex) => {
+                    void hapticLight();
                     commitUpdate({
                       summary: toggleChecklistAtLine(note.summary, lineIndex),
-                    }),
+                    });
+                  },
                   onOpenNoteLink: onOpenNoteByTitle,
                   emptyFallback: t('editor.emptySummary'),
                 })
@@ -1294,6 +1303,193 @@ export function CornellEditor({
           </div>
         )}
       </div>
+
+      {/* Floating Thumb-Zone Cues Pill & Non-Blocking Cue Bottom Drawer (<600px) */}
+      {isCompactStacked && !isFocusMode && !keyboardOpen && !cueDrawerOpen && (
+        <button
+          type="button"
+          className="cx-cue-pill"
+          onClick={() => {
+            void hapticLight();
+            setCueDrawerOpen(true);
+          }}
+          aria-label={t('editor.cueDrawer.pillAria', { count: nonEmptyCueCount })}
+        >
+          <span>{t('editor.cueDrawer.pillLabel', { count: nonEmptyCueCount })}</span>
+        </button>
+      )}
+
+      {isCompactStacked && !isFocusMode && cueDrawerOpen && (
+        <aside
+          className="cx-cue-drawer"
+          aria-label={t('editor.cueDrawer.title')}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              paddingTop: '8px',
+            }}
+          >
+            <div
+              aria-hidden="true"
+              style={{
+                width: '36px',
+                height: '4px',
+                borderRadius: '999px',
+                backgroundColor: 'var(--cx-border-strong)',
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '0.35rem max(1rem, var(--cx-safe-right)) 0.5rem max(1rem, var(--cx-safe-left))',
+              borderBottom: '1px solid var(--cx-border)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="cx-micro-label" style={{ color: 'var(--cx-accent)' }}>
+                {t('editor.cueDrawer.title')}
+              </span>
+              <span className="cx-micro-label">({nonEmptyCueCount})</span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="cx-micro-label cx-interactive"
+                  onClick={() => {
+                    void hapticLight();
+                    addSection();
+                  }}
+                  style={{
+                    minHeight: '36px',
+                    padding: '0 8px',
+                    border: 'none',
+                    borderRadius: 'var(--cx-radius-sm)',
+                    backgroundColor: 'transparent',
+                    color: 'var(--cx-accent)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <PlusIcon size={14} />
+                  <span>{t('editor.cueDrawer.addCueSection')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="cx-touch cx-interactive"
+                onClick={() => setCueDrawerOpen(false)}
+                aria-label={t('editor.cueDrawer.closeAria')}
+                style={{
+                  minWidth: '40px',
+                  minHeight: '40px',
+                  border: 'none',
+                  borderRadius: 'var(--cx-radius-sm)',
+                  backgroundColor: 'transparent',
+                  color: 'var(--cx-ink-secondary)',
+                }}
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="cx-cue-drawer-scroll">
+            {note.sections.map((section, idx) => (
+              <div
+                key={section.id}
+                style={{
+                  paddingBlock: '0.75rem',
+                  borderBottom:
+                    idx === note.sections.length - 1 ? 'none' : '1px solid var(--cx-border)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem',
+                    marginBottom: '4px',
+                  }}
+                >
+                  <span className="cx-micro-label" style={{ color: 'var(--cx-accent)' }}>
+                    {String(idx + 1).padStart(2, '0')} · {t('editor.cueLabel')}
+                  </span>
+
+                  <button
+                    type="button"
+                    className="cx-micro-label cx-interactive"
+                    onClick={() => {
+                      void hapticLight();
+                      sectionRefs.current[section.id]?.scrollIntoView({
+                        block: 'start',
+                        behavior: 'smooth',
+                      });
+                    }}
+                    aria-label={t('editor.cueDrawer.jumpToSectionAria', { num: idx + 1 })}
+                    style={{
+                      minHeight: '30px',
+                      padding: '0 6px',
+                      border: 'none',
+                      borderRadius: 'var(--cx-radius-sm)',
+                      backgroundColor: 'transparent',
+                      color: 'var(--cx-ink-secondary)',
+                    }}
+                  >
+                    {t('editor.cueDrawer.jumpLabel')} ↗
+                  </button>
+                </div>
+
+                {canEdit ? (
+                  <AutoResizeTextarea
+                    value={section.cue}
+                    onInputValue={(cue) => updateSection(section.id, { cue })}
+                    placeholder={t('editor.cuePlaceholderStacked')}
+                    ariaLabel={t('editor.cueStackedAria', { num: idx + 1 })}
+                    minRows={1}
+                    className="cx-cue-text"
+                    inputRef={{
+                      get current() {
+                        return textareaRefs.current[`cue-drawer:${section.id}`] ?? null;
+                      },
+                      set current(el) {
+                        textareaRefs.current[`cue-drawer:${section.id}`] = el;
+                      },
+                    }}
+                    onFocusField={() => {
+                      focusedFieldRef.current = { kind: 'cue', sectionId: section.id };
+                    }}
+                    style={{
+                      fontSize: 'var(--cx-text-sm)',
+                    }}
+                  />
+                ) : (
+                  <div
+                    className="cx-cue-text"
+                    style={{
+                      fontSize: 'var(--cx-text-sm)',
+                      color: section.cue.trim() ? 'var(--cx-ink)' : 'var(--cx-ink-muted)',
+                      whiteSpace: 'pre-wrap',
+                    }}
+                  >
+                    {section.cue.trim() || t('editor.emptyCue')}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
 
       {/* Thumb-Zone Bottom Editor Bar */}
       <div
